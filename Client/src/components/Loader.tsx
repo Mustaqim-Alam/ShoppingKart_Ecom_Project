@@ -1,12 +1,11 @@
-import { BounceLoader } from "react-spinners";
+import { Spinner } from "./ui/Feedback";
 
+/** Full-screen loader for app start-up and lazy-loaded pages. */
 function Loader() {
   return (
-    <section className="loader">
-      <div className="sweet-loading">
-        <BounceLoader color="blue" />
-      </div>
-    </section>
+    <div className="grid min-h-[60vh] w-full place-items-center">
+      <Spinner />
+    </div>
   );
 }
 export default Loader;
@@ -18,19 +17,23 @@ interface SkeletonProps {
   containerHeight?: string;
 }
 
+/** Stacked bars, used by the admin tables while they load. */
 export const Skeleton = ({
   width = "unset",
   length = 3,
   height = "30px",
   containerHeight = "unset",
-}: SkeletonProps) => {
-  const skeletions = Array.from({ length }, (_, idx) => (
-    <div key={idx} className="skeleton-shape" style={{ height }}></div>
-  ));
-
-  return (
-    <div className="skeleton-loader" style={{ width, height: containerHeight }}>
-      {skeletions}
-    </div>
-  );
-};
+}: SkeletonProps) => (
+  <div
+    className="flex flex-col gap-2.5"
+    style={{ width, height: containerHeight }}
+  >
+    {Array.from({ length }, (_, idx) => (
+      <div
+        key={idx}
+        className="w-full animate-pulse rounded bg-zinc-200"
+        style={{ height }}
+      />
+    ))}
+  </div>
+);

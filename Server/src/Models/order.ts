@@ -27,9 +27,28 @@ const schema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ["Processing", "Shipped", "Delivered"],
+      enum: ["Processing", "Shipped", "Delivered", "Cancelled"],
       default: "Processing",
     },
+    // "cod": cash on delivery (paid when delivered), "card": paid up front with Stripe
+    paymentMethod: {
+      type: String,
+      enum: ["cod", "card"],
+      default: "cod",
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["pending", "paid", "refunded"],
+      default: "pending",
+    },
+    // One order per Stripe payment: stops a paid intent being reused for a second order
+    paymentIntentId: {
+      type: String,
+      unique: true,
+      sparse: true,
+    },
+    coupon: String,
+    cancelledAt: Date,
     user: {
       type: String,
       ref: "User",

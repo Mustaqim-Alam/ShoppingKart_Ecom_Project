@@ -12,5 +12,7 @@ export interface cartReducerInitialState {
   shippingCharge: number;
   total: number;
   discount: number;
+  /** The applied coupon code ("" for none); the server re-checks it at checkout */
+  coupon: string;
   shippingInfo: shippingInfo;
 }

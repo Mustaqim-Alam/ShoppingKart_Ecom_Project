@@ -9,6 +9,9 @@ import {
   getProductCategories,
 } from "../Utils/features.js";
 
+// Cancelled orders don't count towards revenue or order totals
+const active = { status: { $ne: "Cancelled" } };
+
 export const adminDashboardStats = tryCatch(async (req, res, next) => {
   let stats;
 
@@ -35,14 +38,14 @@ export const adminDashboardStats = tryCatch(async (req, res, next) => {
       },
     });
     const lastMonthProductsPromise = Product.find({
-      cretedAt: {
+      createdAt: {
         $gte: lastMonth.start,
         $lte: lastMonth.end,
       },
     });
 
     const lastMonthUserPromise = User.find({
-      cretedAt: {
+      createdAt: {
         $gte: lastMonth.start,
         $lte: lastMonth.end,
       },
@@ -55,18 +58,21 @@ export const adminDashboardStats = tryCatch(async (req, res, next) => {
     });
 
     const lastMonthOrderPromise = Order.find({
-      cretedAt: {
+      ...active,
+      createdAt: {
         $gte: lastMonth.start,
         $lte: lastMonth.end,
       },
     });
     const thisMonthOrderPromise = Order.find({
+      ...active,
       createdAt: {
         $gte: thisMonth.start,
         $lte: thisMonth.end,
       },
     });
     const lastsixMonthOrderPromise = Order.find({
+      ...active,
       createdAt: {
         $gte: sixMonthsAgo,
         $lte: today,
@@ -74,7 +80,8 @@ export const adminDashboardStats = tryCatch(async (req, res, next) => {
     });
 
     const latestTransactionPromise = Order.find({})
-      .select(["status", "discount", "orderItems", "total"])
+      .select(["status", "discount", "orderItems", "total", "createdAt"])
+      .sort({ createdAt: -1 })
       .limit(4);
 
     const [
@@ -101,7 +108,7 @@ export const adminDashboardStats = tryCatch(async (req, res, next) => {
       lastsixMonthOrderPromise,
       User.countDocuments(),
       Product.countDocuments(),
-      Order.find({}).select("total"),
+      Order.find(active).select("total"),
       Product.distinct("category"),
       User.countDocuments({ gender: "male" }),
       latestTransactionPromise,
@@ -197,10 +204,10 @@ export const adminDashboardStats = tryCatch(async (req, res, next) => {
 export const getPieCharts = tryCatch(async (req, res, next) => {
   let chart;
 
-  const key = "admin-pie-chart";
+  const key = "admin-pie-charts";
   if (myCache.has(key)) chart = JSON.parse(myCache.get(key) as string);
   else {
-    const allOrderPromise = Order.find({}).select([
+    const allOrderPromise = Order.find(active).select([
       "tax",
       "total",
       "subtotal",
@@ -212,6 +219,7 @@ export const getPieCharts = tryCatch(async (req, res, next) => {
       ProcessingOrderCount,
       shippedOrderCount,
       deliveredOrderCount,
+      cancelledOrderCount,
       productCategory,
       productCount,
       productOutOfStock,
@@ -223,6 +231,7 @@ export const getPieCharts = tryCatch(async (req, res, next) => {
       Order.countDocuments({ status: "Processing" }),
       Order.countDocuments({ status: "Shipped" }),
       Order.countDocuments({ status: "Delivered" }),
+      Order.countDocuments({ status: "Cancelled" }),
       Product.distinct("category"),
       Product.countDocuments(),
       Product.countDocuments({ stock: 0 }),
@@ -236,6 +245,7 @@ export const getPieCharts = tryCatch(async (req, res, next) => {
       processing: ProcessingOrderCount,
       shipped: shippedOrderCount,
       delivered: deliveredOrderCount,
+      cancelled: cancelledOrderCount,
     };
 
     const categoriesCount = await getProductCategories({
@@ -322,7 +332,7 @@ export const getBarCharts = tryCatch(async (req, res, next) => {
       },
     };
 
-    const twelveMonthOrderPromise = Order.find(baseQuery).select("createdAt");
+    const twelveMonthOrderPromise = Order.find({ ...baseQuery, ...active }).select("createdAt");
     const sixMonthProductPromise = Product.find(baseQuery).select("createdAt");
     const sixMonthUserPromise = User.find(baseQuery).select("createdAt");
 
@@ -365,11 +375,7 @@ export const getLineCharts = tryCatch(async (req, res, next) => {
   let charts;
   const key = "admin-line-charts";
 
-  // charts = await redis.get(key);
-
   if (myCache.has(key)) charts = JSON.parse(myCache.get(key) as string);
-
-  if (charts) charts = JSON.parse(charts);
   else {
     const today = new Date();
 
@@ -386,7 +392,7 @@ export const getLineCharts = tryCatch(async (req, res, next) => {
     const [products, users, orders] = await Promise.all([
       Product.find(baseQuery).select("createdAt"),
       User.find(baseQuery).select("createdAt"),
-      Order.find(baseQuery).select(["createdAt", "discount", "total"]),
+      Order.find({ ...baseQuery, ...active }).select(["createdAt", "discount", "total"]),
     ]);
 
     const productCounts = getChartData({ length: 12, today, docArr: products });

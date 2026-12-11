@@ -1,7 +1,7 @@
 import mongoose, { Document, Types } from "mongoose";
 import { myCache } from "../app.js";
 import { Product } from "../Models/product.js";
-import { orderItemType, InvalidateCacheProps } from "../Types/types.js";
+import { InvalidateCacheProps } from "../Types/types.js";
 import { Order } from "../Models/order.js";
 // import { UploadApiResponse, v2 as cloudinary } from "cloudinary";
 
@@ -31,6 +31,11 @@ export const connectdb = (uri: string) => {
 //   });
 // };
 // Checking caches for user, product and admin
+/**
+ * Clears the cached lists a write affects. Only the keys named here exist:
+ * latest-product, all-categories, category-summary, recent-reviews, all-admin-products, product-<id>,
+ * all-orders, my-orders-<userId>, order-<orderId>, and the admin-* chart keys.
+ */
 export const invalidCache = async ({
   admin,
   product,
@@ -39,68 +44,30 @@ export const invalidCache = async ({
   userId,
   productId,
 }: InvalidateCacheProps) => {
-  // Check if 'user' is provided. If so, proceed to invalidate cache
+  const keys: string[] = [];
+
   if (product) {
-    // Initialize an array to hold the cache keys for products and categories
-    const productKeys: string[] = [
-      "latest-product",
-      "all-categories",
-      "all-admin-products",
-    ];
-
-    if (typeof productId === "string")
-      productKeys.push(`productId-${productId}`);
-    if (typeof productId === "object")
-      productId.forEach((i) => productKeys.push(`productId-${i}`));
-
-    const product = await Product.find({}).select("_id");
-
-    // Iterate through the fetched products and create cache keys for each product
-    product.forEach((element) => {
-      productKeys.push(`product-${element}`);
-    });
-    // Invalidate (delete) all the cache entries associated with the generated keys
-    myCache.del(productKeys);
+    keys.push("latest-product", "all-categories", "category-summary", "recent-reviews", "all-admin-products");
+    const ids = typeof productId === "string" ? [productId] : productId ?? [];
+    ids.forEach((id) => keys.push(`product-${id}`));
   }
+
   if (order) {
-    const orderKeys: string[] = [
-      "all-orders",
-      `my-orders-${userId}`,
-      `order-${orderId}`,
-      `product-${productId}`,
-    ];
-
-    const orders = await Order.find({}).select("_id");
-
-    orders.forEach((i) => {
-      orderKeys.push();
-    });
-
-    myCache.del(orderKeys);
+    keys.push("all-orders");
+    if (userId) keys.push(`my-orders-${userId}`);
+    if (orderId) keys.push(`order-${orderId}`);
   }
-  if (admin) {
-    myCache.del([
-      "admin-stats",
-      "admin-bar-charts",
-      "admin-pie-charts",
-      "admin-line-charts",
-    ]);
-  }
+
+  if (admin)
+    keys.push("admin-stats", "admin-bar-charts", "admin-pie-charts", "admin-line-charts");
+
+  myCache.del(keys);
 };
 
-export const reduceStock = async (orderItems: orderItemType[]) => {
-  for (let i = 0; i < orderItems.length; i++) {
-    const order = orderItems[i];
-    const product = await Product.findById(order.productId);
-    if (!product) throw new Error("Product not found");
-    product.stock -= 2;
-    await product.save();
-  }
-};
-
+/** Month-over-month change in percent: 120 vs 100 -> 20, 80 vs 100 -> -20. */
 export const calculatePercentage = (thisMonth: number, lastMonth: number) => {
-  if (lastMonth === 0) return thisMonth * 100;
-  const percent = (thisMonth / lastMonth) * 100;
+  if (lastMonth === 0) return thisMonth > 0 ? 100 : 0;
+  const percent = ((thisMonth - lastMonth) / lastMonth) * 100;
   return Number(percent.toFixed(0));
 };
 

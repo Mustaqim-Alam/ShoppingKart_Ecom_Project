@@ -1,21 +1,25 @@
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { createApi } from "@reduxjs/toolkit/query/react";
+import { authBaseQuery } from "./baseQuery";
 import {
   AllOrdersResponse,
-  deleteProductRequest,
+  CheckoutCart,
   MessageResponse,
   newOrderRequest,
   orderDetailsResponse,
   orderUpdateRequest,
+  QuoteResponse,
 } from "../../types/apiTypes";
 
 export const orderApi = createApi({
   reducerPath: "orderApi",
-  baseQuery: fetchBaseQuery({
-    baseUrl: `${import.meta.env.VITE_SERVER}/api/v1/order/`,
-  }),
+  baseQuery: authBaseQuery("order/"),
   tagTypes: ["orders"],
   endpoints: (builder) => ({
-    newOrder: builder.mutation<MessageResponse, newOrderRequest>({
+    // Server-computed totals for the checkout page (also checks stock and the coupon)
+    quote: builder.query<QuoteResponse, CheckoutCart>({
+      query: (body) => ({ url: "quote", method: "POST", body }),
+    }),
+    newOrder: builder.mutation<MessageResponse & { orderId: string }, newOrderRequest>({
       query: (order) => ({
         url: "new",
         method: "POST",
@@ -24,25 +28,29 @@ export const orderApi = createApi({
       invalidatesTags: ["orders"],
     }),
     updateOrder: builder.mutation<MessageResponse, orderUpdateRequest>({
-      query: ({ orderId, userId }) => ({
-        url: `${orderId}?id=${userId}`,
+      query: ({ orderId }) => ({
+        url: orderId,
         method: "PUT",
       }),
       invalidatesTags: ["orders"],
     }),
-    deleteOrder: builder.mutation<MessageResponse, deleteProductRequest>({
-      query: ({ orderId, userId }) => ({
-        url: `${orderId}?id=${userId}`,
+    cancelOrder: builder.mutation<MessageResponse, string>({
+      query: (id) => ({ url: `${id}/cancel`, method: "PUT" }),
+      invalidatesTags: ["orders"],
+    }),
+    deleteOrder: builder.mutation<MessageResponse, orderUpdateRequest>({
+      query: ({ orderId }) => ({
+        url: orderId,
         method: "DELETE",
       }),
       invalidatesTags: ["orders"],
     }),
     myOrder: builder.query< AllOrdersResponse,string>({
-      query: (id) => `my?id=${id}`,
+      query: () => "my",
       providesTags: ["orders"],
     }),
     allOrder: builder.query<AllOrdersResponse, string>({
-      query: (id) => `allOrders?id=${id}`,
+      query: () => "allOrders",
       providesTags: ["orders"],
     }),
     orderDetails: builder.query<orderDetailsResponse, string>({
@@ -53,6 +61,8 @@ export const orderApi = createApi({
 });
 
 export const {
+  useQuoteQuery,
+  useCancelOrderMutation,
   useNewOrderMutation,
   useUpdateOrderMutation,
   useDeleteOrderMutation,

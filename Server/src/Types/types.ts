@@ -1,26 +1,21 @@
 import { NextFunction, Request, Response } from "express";
 
 // Interface for the expected request body when creating a new user
+// (_id, email and role are never read from the body)
 export interface newUserRequestBody {
-  _id: string;
-  name: string;
-  email: string;
-  photo: string;
-  role: "admin" | "user";
-  gender: "male" | "female";
-  dob: Date;
-  age: number;
-  createdAt: Date;
-  updatedAt: Date;
+  name?: string;
+  photo?: string;
+  gender: string;
+  dob: string;
 }
 
 // Interface for the expected request body when creating a new product
 export interface newProductRequestBody {
-  name: string;
-  stock: number;
-  photo: string;
-  category: string;
-  price: number;
+  name?: string;
+  description?: string;
+  stock?: string;
+  category?: string;
+  price?: string;
 }
 
 // Type definition for controller functions
@@ -64,16 +59,14 @@ export type InvalidateCacheProps = {
   productId?: string | string[];
 };
 
-// Interface for creating a new order
+// Placing an order: only products, quantities, coupon, address and payment.
+// Prices and totals are always computed on the server.
 export interface NewOrderRequestBody {
-  shippingInfo: {};
-  user: string;
-  subTotal: number;
-  total: number;
-  tax: number;
-  shippingCharge: number;
-  discount: number;
-  orderItems: [];
+  items: { productId: string; quantity: number }[];
+  coupon?: string;
+  shippingInfo: unknown;
+  paymentMethod: "cod" | "card";
+  paymentIntentId?: string;
 }
 
 // Type for individual order item details

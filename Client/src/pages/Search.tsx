@@ -1,147 +1,285 @@
-import { useState } from "react";
-import toast from "react-hot-toast";
-import { useDispatch } from "react-redux";
-import { Skeleton } from "../components/Loader";
-import ProductCard from "../components/ProductCard";
+import { useEffect, useState } from "react";
+import {
+  LuChevronLeft,
+  LuChevronRight,
+  LuSearch,
+  LuSearchX,
+  LuSlidersHorizontal,
+  LuX,
+} from "react-icons/lu";
+import { useSearchParams } from "react-router-dom";
+import ProductCard, { ProductCardSkeleton, productGridClass } from "../components/ProductCard";
+import { Button } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/Feedback";
+import { Input, Select } from "../components/ui/Form";
+import { useDebounce, usePageTitle } from "../hooks";
+import { useAddToCart } from "../hooks/useAddToCart";
+import { cn, formatPrice } from "../lib/utils";
 import { useCategoriesQuery, useSearchProductsQuery } from "../redux/api/productAPI";
-import { addToCart } from "../redux/reducer/cartReducer";
 import { CustomError } from "../types/apiTypes";
-import { cartItem } from "../types/types";
+
+const PRICE_CAP = 200000;
+
+const sortOptions = [
+  { value: "", label: "Newest" },
+  { value: "rating", label: "Top rated" },
+  { value: "asc", label: "Price: low to high" },
+  { value: "dsc", label: "Price: high to low" },
+];
 
 const Search = () => {
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") ?? "";
+  const category = params.get("category") ?? "";
+  const sort = params.get("sort") ?? "";
+  const maxPrice = Number(params.get("price")) || 0; // 0 = any price
+  const page = Math.max(1, Number(params.get("page")) || 1);
 
-  const {
-    data: CategoriesResponse,
-    isLoading: LoadingCategories,
-    error,
-    isError, } = useCategoriesQuery("")
+  usePageTitle(q ? `Results for "${q}"` : category ? `Shop ${category}` : "Shop");
 
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("");
-  const [maxPrice, setmaxPrice] = useState(10000);
-  const [category, setCategory] = useState("");
-  const [page, setPage] = useState(1);
+  /** Update one filter in the URL; any change other than the page goes back to page 1. */
+  const setParam = (key: string, value: string | number) => {
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (value === "" || value === 0) next.delete(key);
+        else next.set(key, String(value));
+        if (key !== "page") next.delete("page");
+        return next;
+      },
+      { replace: key !== "page" }
+    );
+  };
 
-  const { isLoading: productLoading, data: searchedData, isError: productIsError, error: productError } = useSearchProductsQuery({
-    search,
+  // The search box updates the URL once typing pauses.
+  const [searchText, setSearchText] = useState(q);
+  const debounced = useDebounce(searchText);
+  useEffect(() => {
+    setSearchText(q);
+  }, [q]);
+  useEffect(() => {
+    if (debounced !== q) setParam("q", debounced.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced]);
+
+  // The price slider updates the URL once dragging pauses.
+  const [priceDraft, setPriceDraft] = useState(maxPrice || PRICE_CAP);
+  const debouncedPrice = useDebounce(priceDraft, 300);
+  useEffect(() => {
+    setPriceDraft(maxPrice || PRICE_CAP);
+  }, [maxPrice]);
+  useEffect(() => {
+    const value = debouncedPrice >= PRICE_CAP ? 0 : debouncedPrice;
+    if (value !== maxPrice) setParam("price", value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedPrice]);
+
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const { data: categoryData } = useCategoriesQuery("");
+  const { data, isLoading, isFetching, isError, error } = useSearchProductsQuery({
+    search: q,
     sort,
     price: maxPrice,
     category,
-    page
-  })
+    page,
+  });
+  const addToCart = useAddToCart();
 
-  const dispatch = useDispatch()
+  const totalPages = data?.totalPages ?? 0;
+  const products = data?.products ?? [];
+  const activeFilters = [
+    q && { key: "q", label: `"${q}"` },
+    category && { key: "category", label: category },
+    maxPrice && { key: "price", label: `Under ${formatPrice(maxPrice)}` },
+  ].filter(Boolean) as { key: string; label: string }[];
 
-  const addToCartHandler = (cartItem: cartItem) => {
-    if (cartItem.stock < 1) return toast.error("Item Out of Stock ")
-    dispatch(addToCart(cartItem))
-    toast.success("Item Added to Cart")
-  };
+  const filters = (
+    <div className="space-y-8">
+      <div>
+        <h3 className="mb-3 text-sm font-semibold">Category</h3>
+        <ul className="space-y-1">
+          {["", ...(categoryData?.categories ?? [])].map((c) => (
+            <li key={c || "all"}>
+              <button
+                onClick={() => setParam("category", c)}
+                className={cn(
+                  "w-full rounded-lg px-3 py-2 text-left text-sm capitalize transition",
+                  category === c
+                    ? "bg-brand-50 font-medium text-brand-800 dark:bg-brand-950 dark:text-brand-200"
+                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                )}
+                aria-pressed={category === c}
+              >
+                {c || "All categories"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
 
-
-  const isPrev = page > 1;
-  const isNext = page < 2;
-
-  if (isError) {
-    const err = error as CustomError
-    toast.error(err.data.message)
-  }
-
-  if (productIsError) {
-    const err = error as CustomError
-    toast.error(err.data.message)
-  }
-
-
-
+      <div>
+        <div className="mb-3 flex items-baseline justify-between">
+          <h3 className="text-sm font-semibold">Max price</h3>
+          <span className="text-sm text-zinc-500">
+            {priceDraft >= PRICE_CAP ? "Any" : formatPrice(priceDraft)}
+          </span>
+        </div>
+        <input
+          type="range"
+          min={1000}
+          max={PRICE_CAP}
+          step={1000}
+          value={priceDraft}
+          onChange={(e) => setPriceDraft(Number(e.target.value))}
+          aria-label="Maximum price"
+          className="w-full accent-brand-600"
+        />
+        <div className="mt-1 flex justify-between text-xs text-zinc-400">
+          <span>{formatPrice(1000)}</span>
+          <span>Any</span>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="search-page">
-      <aside>
-        <h2>Filters</h2>
+    <div className="container-page py-8 lg:py-12">
+      <div className="flex flex-col gap-4 border-b border-zinc-200 pb-6 sm:flex-row sm:items-end sm:justify-between dark:border-zinc-800">
         <div>
-          <h4>Sort</h4>
-          <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="">None</option>
-            <option value="asc">Price (Low to High)</option>
-            <option value="dsc">Price (High to Low)</option>
-          </select>
+          <h1 className="text-3xl font-bold tracking-tight capitalize">
+            {category || "All products"}
+          </h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            {q ? `Results for "${q}"` : "Browse the full catalogue"}
+          </p>
         </div>
-        <div>
-          <h4>Max Price: {maxPrice || ""}</h4>
-          <input
-            type="range"
-            value={maxPrice}
-            min={100}
-            max={200000}
-            onChange={(e) => setmaxPrice(Number(e.target.value))}
-          />
-        </div>
-        <div>
-          <h4>Category</h4>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            {
-              !LoadingCategories && CategoriesResponse?.categories.map((category) => (<option key={category} value={category}>{category}</option>))
-            }
-            {/* <option value="all">All</option>
-            <option value="camera">Camera</option>
-            <option value="footwear">Footwear</option>
-            <option value="menswear">Men's wear</option>
-            <option value="womenswear">Women's wear</option>
-            <option value="laptop">Laptop</option>
-            <option value="Jeans">Jeans</option>
-            <option value="mobile">Mobile</option> */}
-          </select>
-        </div>
-      </aside>
-      <main>
-        <h1>Products</h1>
-        <input
-          type="text"
-          placeholder="Search by name...."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        {
-          productLoading ? <Skeleton length={12} /> : <div className="search-product-list">
-            {
-              searchedData?.products.map((product) => (
-                <ProductCard
-                  productId={product._id}
-                  photo={product.photo}
-                  name={product.name}
-                  price={product.price}
-                  stock={product.stock}
-                  handler={addToCartHandler}
-                />
-              ))
-            }
-
+        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+          <div className="relative basis-full sm:w-64 sm:basis-auto">
+            <LuSearch className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-400" />
+            <Input
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Search by name"
+              aria-label="Search by name"
+              className="pl-9"
+            />
           </div>
-        }
-        {
-          searchedData && searchedData.totalPages >= 1 && (<article>
-            <button
-              disabled={!isPrev}
-              onClick={() => setPage((prev) => prev - 1)}
-            >
-              Prev
-            </button>
-            <span>
-              {page} of {searchedData.totalPages}
-            </span>
-            <button
-              disabled={!isNext}
-              onClick={() => setPage((prev) => prev + 1)}
-            >
-              Next
-            </button>
-          </article>)
-        }
-      </main>
+          <Select
+            value={sort}
+            onChange={(e) => setParam("sort", e.target.value)}
+            aria-label="Sort by"
+            className="w-auto flex-1 sm:w-44 sm:flex-none"
+          >
+            {sortOptions.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </Select>
+          <Button
+            variant="outline"
+            size="icon"
+            className="lg:hidden"
+            onClick={() => setFiltersOpen((o) => !o)}
+            aria-expanded={filtersOpen}
+            aria-label="Filters"
+          >
+            <LuSlidersHorizontal className="size-4" />
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-8 grid gap-10 lg:grid-cols-[220px_1fr]">
+        <aside className={cn("lg:block", filtersOpen ? "block" : "hidden")} aria-label="Filters">
+          <div className="lg:sticky lg:top-24">{filters}</div>
+        </aside>
+
+        <section aria-live="polite" aria-busy={isFetching}>
+          {activeFilters.length > 0 && (
+            <div className="mb-6 flex flex-wrap items-center gap-2">
+              {activeFilters.map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setParam(f.key, "")}
+                  className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-3 py-1 text-xs font-medium capitalize hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+                >
+                  {f.label} <LuX className="size-3" aria-label="Remove filter" />
+                </button>
+              ))}
+              <button
+                onClick={() => setParams({}, { replace: true })}
+                className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-400"
+              >
+                Clear all
+              </button>
+            </div>
+          )}
+
+          {isError ? (
+            <EmptyState
+              icon={<LuSearchX />}
+              title="Something went wrong"
+              description={(error as CustomError)?.data?.message ?? "Couldn't load products."}
+            />
+          ) : isLoading ? (
+            <div className={productGridClass}>
+              {Array.from({ length: 8 }, (_, i) => <ProductCardSkeleton key={i} />)}
+            </div>
+          ) : products.length === 0 ? (
+            <EmptyState
+              icon={<LuSearchX />}
+              title="No products found"
+              description="Try a different search term or remove some filters."
+              action={
+                <Button variant="outline" onClick={() => setParams({}, { replace: true })}>
+                  Clear filters
+                </Button>
+              }
+            />
+          ) : (
+            <div className={cn(productGridClass, "transition-opacity", isFetching && "opacity-60")}>
+              {products.map((p) => (
+                <ProductCard key={p._id} product={p} onAdd={addToCart} />
+              ))}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <nav className="mt-10 flex items-center justify-center gap-1" aria-label="Pagination">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setParam("page", page - 1)}
+              >
+                <LuChevronLeft className="size-4" /> Prev
+              </Button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
+                <Button
+                  key={n}
+                  size="sm"
+                  variant={n === page ? "primary" : "ghost"}
+                  onClick={() => setParam("page", n)}
+                  aria-current={n === page ? "page" : undefined}
+                  className="w-9 px-0"
+                >
+                  {n}
+                </Button>
+              ))}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setParam("page", page + 1)}
+              >
+                Next <LuChevronRight className="size-4" />
+              </Button>
+            </nav>
+          )}
+        </section>
+      </div>
     </div>
   );
 };

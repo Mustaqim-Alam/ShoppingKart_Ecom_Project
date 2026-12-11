@@ -1,179 +1,77 @@
-import { SerializedError } from "@reduxjs/toolkit";
-import { FetchBaseQueryError } from "@reduxjs/toolkit/query";
-import { ChangeEvent, FormEvent, useEffect, useState } from "react";
-import { FaTrash } from "react-icons/fa";
-import { useSelector } from "react-redux";
-import { Navigate, NavigateProps, useNavigate, useParams } from "react-router-dom";
+import { LuArrowLeft, LuExternalLink, LuTrash2 } from "react-icons/lu";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { resToast } from "../../../../Utils/features";
-import Sidebar from "../../../components/AdminComponents/Sidebar";
-import { Skeleton } from "../../../components/Loader";
-import { useDeleteProductMutation, useProductDetailsQuery, useUpdateProductMutation } from "../../../redux/api/productAPI";
-import { server } from "../../../redux/store";
-import { MessageResponse } from "../../../types/apiTypes";
-import { userReducerInitialState } from "../../../types/reducerTypes";
+import ProductForm from "../../../components/admin/ProductForm";
+import { productFormData, ProductFormValues } from "../../../components/admin/productFormData";
+import { Card, PageHeader } from "../../../components/admin/ui";
+import { Button, ButtonLink } from "../../../components/ui/Button";
+import { EmptyState, Skeleton } from "../../../components/ui/Feedback";
+import { usePageTitle } from "../../../hooks";
+import {
+  useDeleteProductMutation,
+  useProductDetailsQuery,
+  useUpdateProductMutation,
+} from "../../../redux/api/productAPI";
 
 const ProductManagement = () => {
+  const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const { data, isLoading, isError } = useProductDetailsQuery(id);
+  const [updateProduct] = useUpdateProductMutation();
+  const [deleteProduct, { isLoading: deleting }] = useDeleteProductMutation();
+  const product = data?.product;
+  usePageTitle(product ? `Edit ${product.name}` : "Edit product");
 
-  const { user } = useSelector((state: {
-    userReducer: userReducerInitialState
-  }) => state.userReducer);
-
-  const params = useParams()
-  const navigate = useNavigate()
-
-  const { data, isLoading, isError } = useProductDetailsQuery(params.id!)
-
-
-  const { name, category, price, stock, photo, } = data?.product || {
-    name: "",
-    category: "",
-    price: 0,
-    stock: 0,
-    photo: "",
-  }
-
-  const [nameUpdate, setNameUpdate] = useState<string>(name);
-  const [categoryUpdate, setCategoryUpdate] = useState<string>(category);
-  const [priceUpdate, setPriceUpdate] = useState<number>(price);
-  const [stockUpdate, setStockUpdate] = useState<number>(stock);
-  const [photoUpdate, setPhotoUpdate] = useState<string>("");
-  const [photoFile, setPhotoFile] = useState<File>();
-
-  const [updateProduct] = useUpdateProductMutation()
-  const [deleteProduct] = useDeleteProductMutation()
-
-  const changeImageHandler = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-
-    if (file) {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          setPhotoUpdate(reader.result);
-          setPhotoFile(file);
-        }
-      };
-    }
+  const save = async (values: ProductFormValues) => {
+    const formData = productFormData(values);
+    resToast(await updateProduct({ productId: id, formData }), navigate, "/admin/product");
   };
 
-
-  const submitHandler = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData()
-    if (nameUpdate) formData.set("name", nameUpdate)
-    if (stockUpdate !== undefined) formData.set("stock", stockUpdate.toString())
-    if (priceUpdate) formData.set("price", priceUpdate.toString())
-    if (photoFile) formData.set("photo", photoFile)
-    if (categoryUpdate) formData.set("category", categoryUpdate)
-
-    const res = await updateProduct({
-      formData,
-      userId: user?._id!,
-      productId: data?.product._id!
-    })
-
-    resToast(res, navigate, "/admin/product")
+  const remove = async () => {
+    if (!window.confirm(`Delete "${product?.name}"? This can't be undone.`)) return;
+    resToast(await deleteProduct({ productId: id }), navigate, "/admin/product");
   };
-
-
-  const deleteHandler = async () => {
-    const res = await deleteProduct({
-      userId: user?._id!,
-      productId: data?.product._id!
-    })
-
-    resToast(res, navigate, "/admin/product")
-  };
-
-
-
-
-  useEffect(() => {
-    if (data) {
-      setNameUpdate(data.product.name)
-      setStockUpdate(data.product.stock)
-      setPriceUpdate(data.product.price)
-      setCategoryUpdate(data.product.category)
-      setPhotoUpdate(data.product.photo)
-    }
-  }, [data])
-
-  if (isError) return <Navigate to="/404" />
-
 
   return (
-    <div className="admin-container">
-      <Sidebar />
-      <main className="product-management">
-        {
-          isLoading ? <Skeleton length={20} /> : (
-            <>
-              <section>
-                <strong>ID : {`${data?.product._id}`}</strong>
-                <img src={`${server}/${photo}`} alt="" />
-                <p>{name}</p>
-                {stock > 0 ? (
-                  <span className="green">{`${stock} Available`}</span>
-                ) : (
-                  <span className="red">Not Available</span>
-                )}
-                <h2>${price}</h2>
-              </section>
-              <article>
-                <button className="product-delete-btn" onClick={deleteHandler}>
-                  <FaTrash />
-                </button>
-                <form onSubmit={submitHandler}>
-                  <h2>Manage</h2>
-                  <div>
-                    <label>Name</label>
-                    <input
-                      required
-                      type="text"
-                      placeholder="Name"
-                      value={nameUpdate}
-                      onChange={(e) => setNameUpdate(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Price</label>
-                    <input
-                      required
-                      type="number"
-                      placeholder="Price"
-                      value={priceUpdate}
-                      onChange={(e) => setPriceUpdate(Number(e.target.value))}
-                    />
-                  </div>
-                  <div>
-                    <label>Stock</label>
-                    <input
-                      required
-                      type="number"
-                      placeholder="Stock"
-                      value={stockUpdate}
-                      onChange={(e) => setStockUpdate(Number(e.target.value))}
-                    />
-                  </div>
-                  <div>
-                    <label>Photo</label>
-                    <input type="file" onChange={changeImageHandler} />
-                  </div>
-                  {photoUpdate && <img src={photoUpdate} alt="New Product Image" />}
-                  <button>Update Product</button>
-                </form>
-              </article>
-            </>
-          )
-        }
-      </main>
-    </div>
+    <>
+      <Link to="/admin/product" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+        <LuArrowLeft className="size-4" /> Products
+      </Link>
+
+      {isLoading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-96 rounded-2xl" />
+        </div>
+      ) : isError || !product ? (
+        <EmptyState
+          icon={<LuTrash2 />}
+          title="Product not found"
+          description="It may have been deleted."
+          action={<ButtonLink to="/admin/product">Back to products</ButtonLink>}
+        />
+      ) : (
+        <>
+          <PageHeader
+            title={product.name}
+            description={`ID ${product._id}`}
+            actions={
+              <ButtonLink to={`/product/${product._id}`} target="_blank" variant="outline" size="sm">
+                View in store <LuExternalLink className="size-3.5" />
+              </ButtonLink>
+            }
+          />
+          <ProductForm key={product._id} initial={product} submitLabel="Save changes" onSubmit={save} />
+
+          <Card title="Delete product" description="Removes it from the store. Past orders keep their copy of the item." className="mt-6 border-red-200 dark:border-red-900/50">
+            <Button variant="danger" size="sm" onClick={remove} loading={deleting}>
+              <LuTrash2 className="size-4" /> Delete product
+            </Button>
+          </Card>
+        </>
+      )}
+    </>
   );
 };
 
 export default ProductManagement;
-function responseToast(res: { data: MessageResponse; error?: undefined; } | { data?: undefined; error: FetchBaseQueryError | SerializedError; }, Navigate: ({ to, replace, state, relative, }: NavigateProps) => null) {
-  throw new Error("Function not implemented.");
-}
-

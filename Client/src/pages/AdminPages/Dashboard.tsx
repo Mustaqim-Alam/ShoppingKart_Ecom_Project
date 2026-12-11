@@ -1,163 +1,113 @@
-import { BiMaleFemale } from "react-icons/bi";
-import { BsSearch } from "react-icons/bs";
-import { FaRegBell } from "react-icons/fa";
-import { HiTrendingDown, HiTrendingUp } from "react-icons/hi";
-import rowData from "../../assets/data.json";
-import userImg from "../../assets/dummy-user-img.png";
-import {
-  Barchart,
-  DoughnutChart,
-} from "../../components/AdminComponents/Charts";
-import DashboardTable from "../../components/AdminComponents/DashboardTable";
-import Sidebar from "../../components/AdminComponents/Sidebar";
+import { LuIndianRupee, LuPackage, LuReceipt, LuUsers } from "react-icons/lu";
+import { Link } from "react-router-dom";
+import { Column } from "react-table";
+import { BarChart } from "../../components/admin/Charts";
+import DataTable from "../../components/admin/DataTable";
+import { Card, ChartCard, ErrorCard, PageHeader, RankedBars, SegmentedBar, StatCard } from "../../components/admin/ui";
+import { OrderStatusBadge } from "../../components/OrderStatus";
+import { Skeleton } from "../../components/ui/Feedback";
+import { usePageTitle } from "../../hooks";
+import { compactINR, lastMonths } from "../../lib/chartTheme";
+import { formatPrice } from "../../lib/utils";
+import { useStatsQuery } from "../../redux/api/dashboardAPI";
+
+type LatestRow = { _id: string; quantity: number; discount: number; total: number; status: string };
+
+const latestColumns: Column<LatestRow>[] = [
+  {
+    Header: "Order",
+    accessor: "_id",
+    Cell: ({ value }: { value: string }) => (
+      <Link to={`/admin/transaction/${value}`} className="font-medium hover:text-brand-700 hover:underline">
+        #{value.slice(-8).toUpperCase()}
+      </Link>
+    ),
+  },
+  { Header: "Items", accessor: "quantity" },
+  { Header: "Discount", accessor: "discount", Cell: ({ value }: { value: number }) => formatPrice(value) },
+  { Header: "Total", accessor: "total", Cell: ({ value }: { value: number }) => <span className="font-medium">{formatPrice(value)}</span> },
+  { Header: "Status", accessor: "status", Cell: ({ value }: { value: string }) => <OrderStatusBadge status={value} /> },
+];
 
 const Dashboard = () => {
-  return (
-    <div className="admin-container">
-      <Sidebar />
-      <main className="dashboard">
-        <div className="bar">
-          <BsSearch />
-          <input type="text" placeholder=" Search for data , user , docs" />
-          <FaRegBell />
-          <img src={userImg} alt="UserImg" />
-        </div>
-        <section className="widget-container">
-          <WidgetItem
-            percent={40}
-            value={340000}
-            heading="Revenue"
-            amount={true}
-            color="rgb(0, 115, 255)"
-          />
-          <WidgetItem
-            percent={-40}
-            value={340}
-            heading="Users"
-            color="rgb(0, 997, 5)"
-          />
-          <WidgetItem
-            percent={80}
-            value={70000}
-            heading="Transactions"
-            color="rgb(720, 115, 255)"
-          />
-          <WidgetItem
-            percent={30}
-            value={862}
-            heading="Products"
-            color="rgb(550, 115, 20)"
-          />
-        </section>
+  usePageTitle("Admin dashboard");
+  const { data, isLoading, isError } = useStatsQuery();
+  const stats = data?.stats;
+  const months = lastMonths(6);
 
-        <section className="graph-container">
-          <div className="revenue-chart">
-            <h2>Revenue & Transaction</h2>
-            <Barchart
-              data_1={[457, 362, 800, 121, 700, 100, 984]}
-              data_2={[57, 992, 20, 499, 300, 900, 794]}
-              title_1="Revenue"
-              title_2="Transaction"
-              bgColor_1="rgb(22, 66, 91)"
-              bgColor_2="rgb(175, 252, 65)"
-            />
+  return (
+    <>
+      <PageHeader title="Dashboard" description="How the store is doing this month." />
+
+      {isError ? (
+        <ErrorCard />
+      ) : isLoading || !stats ? (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-32 rounded-2xl" />)}
+          <Skeleton className="h-80 rounded-2xl sm:col-span-2 xl:col-span-3" />
+          <Skeleton className="h-80 rounded-2xl" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard label="Revenue" value={formatPrice(stats.count.revenue)} change={stats.changePercent.revenue} icon={LuIndianRupee} />
+            <StatCard label="Orders" value={stats.count.order.toLocaleString("en-IN")} change={stats.changePercent.order} icon={LuReceipt} />
+            <StatCard label="Customers" value={stats.count.user.toLocaleString("en-IN")} change={stats.changePercent.user} icon={LuUsers} />
+            <StatCard label="Products" value={stats.count.product.toLocaleString("en-IN")} change={stats.changePercent.product} icon={LuPackage} />
           </div>
-          <div className="stock-category">
-            {" "}
-            <h2> Inventory</h2>
-            <div>
-              {rowData.categories.map((item, index) => (
-                <CategoryItem
-                  key={index}
-                  heading={item.heading}
-                  value={item.value}
-                  color={`hsl(${item.value}, ${item.value * 9}%, 45%)`}
-                />
-              ))}
+
+          <div className="grid gap-6 xl:grid-cols-3">
+            <ChartCard
+              title="Revenue"
+              description="Order totals per month, last 6 months"
+              className="xl:col-span-2"
+              table={{ headers: ["Month", "Revenue"], rows: months.map((m, i) => [m, formatPrice(stats.chart.revenue[i])]) }}
+            >
+              <BarChart labels={months} series={[{ label: "Revenue", data: stats.chart.revenue }]} format={compactINR} />
+            </ChartCard>
+            <Card title="Inventory" description="Share of products in each category">
+              <RankedBars
+                items={stats.categoriesCount.map((c) => {
+                  const [label, value] = Object.entries(c)[0];
+                  return { label, value };
+                })}
+              />
+            </Card>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-3">
+            <ChartCard
+              title="Orders"
+              description="Orders placed per month, last 6 months"
+              className="xl:col-span-2"
+              table={{ headers: ["Month", "Orders"], rows: months.map((m, i) => [m, stats.chart.order[i]]) }}
+            >
+              <BarChart labels={months} series={[{ label: "Orders", data: stats.chart.order }]} height={220} />
+            </ChartCard>
+            <Card title="Customers by gender">
+              <SegmentedBar
+                segments={[
+                  { label: "Male", value: stats.userGenderRatio.male },
+                  // The API counts everyone who isn't "male" here.
+                  { label: "Female & other", value: stats.userGenderRatio.female },
+                ]}
+              />
+            </Card>
+          </div>
+
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-semibold">Latest orders</h2>
+              <Link to="/admin/transaction" className="text-sm font-medium text-brand-700 hover:underline dark:text-brand-400">
+                View all
+              </Link>
             </div>
+            <DataTable<LatestRow> columns={latestColumns} data={stats.latestTransaction} empty="No orders yet." />
           </div>
-        </section>
-        <section className=" transaction-container">
-          <div className="gender-chart">
-            <h2>Gender Ratio</h2>
-            <DoughnutChart
-              labels={["Male", "Female"]}
-              data={[95, 67]}
-              backgroundColor={["rgb(337, 100, 89)", "rgb(255, 200, 221)"]}
-              cutout={90}
-            />
-            <p>
-              {" "}
-              <BiMaleFemale />{" "}
-            </p>
-          </div>
-          <DashboardTable data={rowData.transaction} />
-        </section>
-      </main>
-    </div>
+        </div>
+      )}
+    </>
   );
 };
-
-interface widgetItemProps {
-  heading: string;
-  value: number;
-  percent: number;
-  color: string;
-  amount?: boolean;
-}
-
-const WidgetItem = ({
-  heading,
-  value,
-  percent,
-  color,
-  amount = false,
-}: widgetItemProps) => (
-  <article className=" widget">
-    <div className="widgetInfo">
-      <p>{heading}</p>
-      <h4>{amount ? `$${value}` : value}</h4>
-      {percent > 0 ? (
-        <span className="green">
-          <HiTrendingUp /> + {percent}%{" "}
-        </span>
-      ) : (
-        <span className="red">
-          <HiTrendingDown /> {percent}%{" "}
-        </span>
-      )}
-    </div>{" "}
-    <div
-      className="widgetCircle"
-      style={{
-        background: `conic-gradient( 
-          ${color} ${(Math.abs(percent) / 100) * 360}deg, rgb(255,255,255) 0 )`,
-      }}
-    >
-      <span style={{ color }}>{percent}%</span>
-    </div>
-  </article>
-);
-
-interface categoryItemProps {
-  heading: string;
-  value: number;
-  color: string;
-}
-
-const CategoryItem = ({ heading, value, color }: categoryItemProps) => (
-  <div className="category-item">
-    <h5>{heading}</h5>
-    <div>
-      <div
-        style={{
-          backgroundColor: color,
-          width: `${value}%`,
-        }}
-      ></div>
-    </div>
-    <span>{value}%</span>
-  </div>
-);
 
 export default Dashboard;
