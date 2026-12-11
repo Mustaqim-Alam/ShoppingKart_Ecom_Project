@@ -7,7 +7,7 @@ interface IUser extends Document {
   email: string;
   photo: string;
   role: "admin" | "user";
-  gender: "male" | "female";
+  gender: "male" | "female" | "other";
   dob: Date;
   age: number;
   createdAt: Date;
@@ -27,12 +27,15 @@ const schema = new mongoose.Schema(
     email: {
       type: String,
       required: [true, "Please enter email"],
-      unique: [true, "Email already exists"],
-      validate: [validator.isEmail, "Email already exists"],
+      unique: true,
+      trim: true,
+      lowercase: true,
+      validate: [validator.isEmail, "Please enter a valid email"],
     },
+    // Google accounts have a photo; email/password accounts start without one
     photo: {
       type: String,
-      required: [true, "Please add a photo"],
+      default: "",
     },
     role: {
       type: String,
@@ -47,7 +50,7 @@ const schema = new mongoose.Schema(
     gender: {
       type: String,
       required: [true, "Please enter gender"],
-      enum: ["male", "female"],
+      enum: ["male", "female", "other"],
     },
   },
   {

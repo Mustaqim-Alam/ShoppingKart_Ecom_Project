@@ -1,281 +1,239 @@
 import { NextFunction, Request, Response } from "express";
-import { rm } from "fs";
+import { rm } from "fs/promises";
+import mongoose from "mongoose";
 import { myCache } from "../app.js";
-import { faker } from "@faker-js/faker";
 import { tryCatch } from "../Middlewares/error.js";
 import { Product } from "../Models/product.js";
-import {
-  BaseQuery,
-  newProductRequestBody,
-  searchRequestQuery,
-} from "../Types/types.js";
-import ErrorHandler from "../Utils/utilityClass.js";
+import { Review } from "../Models/review.js";
+import { BaseQuery, newProductRequestBody, searchRequestQuery } from "../Types/types.js";
 import { invalidCache } from "../Utils/features.js";
-import multer from "multer";
-import express from "express";
-import { log } from "console";
+import ErrorHandler from "../Utils/utilityClass.js";
 
-//  @route GET /api/v1/product/latest
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-export const getLatestProduct = tryCatch(async (req, res, next) => {
+/** Uploaded file paths with forward slashes, so they work as URLs on every OS. */
+const uploadedPaths = (req: Request) =>
+  ((req.files as Express.Multer.File[] | undefined) ?? []).map((f) => f.path.replace(/\\/g, "/"));
+
+/** Deletes photo files that no product uses any more. */
+const removeUnusedPhotos = async (paths: string[]) => {
+  for (const path of new Set(paths)) {
+    if (!path.startsWith("uploads/")) continue;
+    const stillUsed = await Product.exists({ $or: [{ photo: path }, { photos: path }] });
+    if (!stillUsed) await rm(path, { force: true }).catch(() => undefined);
+  }
+};
+
+/** A whole number >= 0 from a form field, or null if it isn't one. */
+const toCount = (value: unknown) => {
+  const n = Number(value);
+  return value !== undefined && value !== "" && Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+// @route GET /api/v1/product/latest
+export const getLatestProduct = tryCatch(async (req, res) => {
   let products = [];
 
   if (myCache.has("latest-product")) {
     products = JSON.parse(myCache.get("latest-product") as string);
   } else {
-    products = await Product.find({}).sort({ createdat: -1 }).limit(10);
-    if (!products) return next(new ErrorHandler("Product not found!", 404));
+    products = await Product.find({}).sort({ createdAt: -1 }).limit(10);
     myCache.set("latest-product", JSON.stringify(products));
   }
 
-  return res.status(200).json({
-    success: true,
-    products,
-  });
+  return res.status(200).json({ success: true, products });
+});
+
+// @route GET /api/v1/product/categories/summary
+// Each category with its product count and a photo (its best-rated product), most products first
+export const getCategorySummary = tryCatch(async (req, res) => {
+  let categories;
+
+  if (myCache.has("category-summary")) {
+    categories = JSON.parse(myCache.get("category-summary") as string);
+  } else {
+    const rows = await Product.aggregate<{ _id: string; count: number; photo: string }>([
+      { $sort: { ratings: -1, numOfReviews: -1, createdAt: -1 } },
+      { $group: { _id: "$category", count: { $sum: 1 }, photo: { $first: "$photo" } } },
+      { $sort: { count: -1, _id: 1 } },
+    ]);
+    categories = rows.map(({ _id, count, photo }) => ({ category: _id, count, photo }));
+    myCache.set("category-summary", JSON.stringify(categories));
+  }
+
+  return res.status(200).json({ success: true, categories });
 });
 
 // @route GET /api/v1/product/categories
-
-export const getAllCategories = tryCatch(async (req, res, next) => {
+export const getAllCategories = tryCatch(async (req, res) => {
   let categories;
 
   if (myCache.has("all-categories")) {
-    myCache.get("categories");
     categories = JSON.parse(myCache.get("all-categories") as string);
   } else {
     categories = await Product.distinct("category");
     myCache.set("all-categories", JSON.stringify(categories));
   }
 
-  return res.status(200).json({
-    success: true,
-    categories,
-  });
+  return res.status(200).json({ success: true, categories });
 });
 
 // @route GET /api/v1/product/admin-products
-export const getAdminProducts = tryCatch(async (req, res, next) => {
+export const getAdminProducts = tryCatch(async (req, res) => {
   let adminProducts;
   if (myCache.has("all-admin-products")) {
     adminProducts = JSON.parse(myCache.get("all-admin-products") as string);
   } else {
-    adminProducts = await Product.find({});
+    adminProducts = await Product.find({}).sort({ createdAt: -1 });
     myCache.set("all-admin-products", JSON.stringify(adminProducts));
   }
-  return res.status(200).json({
-    success: true,
-    adminProducts,
-  });
+  return res.status(200).json({ success: true, adminProducts });
 });
 
 // @route GET /api/v1/product/:id
 export const getSingleProduct = tryCatch(async (req, res, next) => {
   const id = req.params.id;
+  if (!mongoose.isValidObjectId(id)) return next(new ErrorHandler("Product not found!", 404));
+
+  const key = `product-${id}`;
   let product;
-  if (myCache.has(`product - ${id}`)) {
-    product = JSON.parse(myCache.get(`product - ${id}`) as string);
+  if (myCache.has(key)) {
+    product = JSON.parse(myCache.get(key) as string);
   } else {
     product = await Product.findById(id);
     if (!product) return next(new ErrorHandler("Product not found!", 404));
-    myCache.set(`product - ${id}`, JSON.stringify(product));
+    myCache.set(key, JSON.stringify(product));
   }
 
-  return res.status(200).json({
-    success: true,
-    product,
-  });
+  return res.status(200).json({ success: true, product });
 });
 
-// @route POST /api/v1/product/new
+// @route POST /api/v1/product/new (multipart: up to 5 "photo" files; the first is the main photo)
 export const newProduct = tryCatch(
-  async (
-    req: Request<{}, {}, newProductRequestBody>,
-    res: Response,
-    next: NextFunction
-  ) => {
-    const { name, stock, category, price } = req.body;
-    console.log(req.body);
+  async (req: Request<{}, {}, newProductRequestBody>, res: Response, next: NextFunction) => {
+    const photos = uploadedPaths(req);
+    const { name, category, description } = req.body;
+    const price = toCount(req.body.price);
+    const stock = toCount(req.body.stock);
 
-    const files = req.files as Express.Multer.File[] | undefined;
+    const fail = async (message: string) => {
+      // Don't keep files for a product that wasn't created
+      await Promise.all(photos.map((p) => rm(p, { force: true }).catch(() => undefined)));
+      return next(new ErrorHandler(message, 400));
+    };
 
-    console.log(req.files);
+    if (photos.length === 0) return fail("Please add at least one photo");
+    if (!name?.trim() || !category?.trim()) return fail("Please add a name and a category");
+    if (price === null || price === 0) return fail("Please enter a price in whole rupees");
+    if (stock === null) return fail("Please enter the stock as a whole number");
 
-    if (!files || files.length === 0) {
-      console.log("No files uploaded or received");
-      return next(new ErrorHandler("Please add at least one photo", 400));
-    }
-
-    if (files.length > 5)
-      return next(new ErrorHandler("You can only upload up to 5 photos", 400));
-
-    // const photosURL = await uploadToCloudinary(files);
-    const photosURL = files
-      .map((file) => file.path)
-      .filter((path) => path !== undefined); // ✅ Remove undefined values
-
-    // Ensure all required fields are filled
-    if (!name || !stock || !category || !price) {
-      // Delete the uploaded photo if any field is missing
-
-      return next(new Error("Please add all fields!"));
-    }
-
-    // Create and save the new product
-    await Product.create({
-      name,
+    const product = await Product.create({
+      name: name.trim(),
+      description: description?.trim() ?? "",
       price,
       stock,
-      photo: photosURL.length > 0 ? photosURL[0] : "uploads/", // ✅ Store first valid image path
-      category: category.toLowerCase(),
+      photo: photos[0],
+      photos,
+      category: category.trim().toLowerCase(),
     });
 
     await invalidCache({ product: true, admin: true });
 
     return res.status(201).json({
       success: true,
-      message: `New Product ${name} has created successfully`,
+      message: `${product.name} was added to the store`,
     });
   }
 );
 
-// @route PUT /api/v1/product/:id
+// @route PUT /api/v1/product/:id (new photos, if any, replace all the old ones)
 export const updateProduct = tryCatch(async (req, res, next) => {
   const { id } = req.params;
-  const { name, stock, category, price } = req.body;
-  const files = req.files as Express.Multer.File[] | undefined;
+  const photos = uploadedPaths(req);
+  const { name, category, description } = req.body as newProductRequestBody;
 
-  console.log("Received Files:", files);
-
-  const product = await Product.findById(id);
-  if (!product) return next(new ErrorHandler("Product not found!", 404));
-
-  console.log("Existing Product Photo:", product.photo);
-
-  const photoPath = files?.[0]?.path || product.photo; // ✅ Ensures product exists before using its photo
-  product.photo = photoPath;
-
-  if (!files && !product.photo) {
-    return next(new ErrorHandler("Please attach a photo", 400));
+  const product = mongoose.isValidObjectId(id) ? await Product.findById(id) : null;
+  if (!product) {
+    await Promise.all(photos.map((p) => rm(p, { force: true }).catch(() => undefined)));
+    return next(new ErrorHandler("Product not found!", 404));
   }
 
-  if (name) product.name = name;
-  if (stock) product.stock = stock;
-  if (category) product.category = category;
-  if (price) product.price = price;
+  // 0 is a valid stock (sold out), so check for "given" rather than truthy
+  if (req.body.price !== undefined && req.body.price !== "") {
+    const price = toCount(req.body.price);
+    if (!price) return next(new ErrorHandler("Please enter a price in whole rupees", 400));
+    product.price = price;
+  }
+  if (req.body.stock !== undefined && req.body.stock !== "") {
+    const stock = toCount(req.body.stock);
+    if (stock === null) return next(new ErrorHandler("Please enter the stock as a whole number", 400));
+    product.stock = stock;
+  }
+  if (name?.trim()) product.name = name.trim();
+  if (category?.trim()) product.category = category.trim().toLowerCase();
+  if (description !== undefined) product.description = description.trim();
+
+  const oldPhotos = [product.photo, ...(product.photos ?? [])];
+  if (photos.length > 0) {
+    product.photo = photos[0];
+    product.photos = photos;
+  }
 
   await product.save();
-  await invalidCache({
-    product: true,
-    productId: String(product._id),
-    admin: true,
-  });
+  if (photos.length > 0) await removeUnusedPhotos(oldPhotos);
+
+  await invalidCache({ product: true, productId: String(product._id), admin: true });
 
   return res.status(200).json({
     success: true,
-    message: `Product ${name} has updated successfully`,
+    message: `${product.name} was updated`,
   });
 });
 
 // @route DELETE /api/v1/product/:id
 export const deleteProduct = tryCatch(async (req, res, next) => {
-  const product = await Product.findById(req.params.id);
+  const product = mongoose.isValidObjectId(req.params.id) ? await Product.findById(req.params.id) : null;
   if (!product) return next(new ErrorHandler("Product not found!", 404));
 
-  // Delete the product and its associated photo
   await product.deleteOne();
-  rm(product.photo, () => {
-    console.log("Product photo deleted");
-  });
+  await Review.deleteMany({ product: product._id });
+  await removeUnusedPhotos([product.photo, ...(product.photos ?? [])]);
 
-  await invalidCache({
-    product: true,
-    productId: String(product._id),
-    admin: true,
-  });
+  await invalidCache({ product: true, productId: String(product._id), admin: true });
 
   return res.status(200).json({
     success: true,
-    message: `Product ${product.name} deleted successfully!`,
+    message: `${product.name} was deleted`,
   });
 });
 
+// @route GET /api/v1/product/all-products?search=&category=&price=&sort=&page=
 export const getAllProducts = tryCatch(
-  async (req: Request<{}, {}, {}, searchRequestQuery>, res, next) => {
+  async (req: Request<{}, {}, {}, searchRequestQuery>, res) => {
     const { search, category, price, sort } = req.query;
 
-    const page = Number(req.query.page) || 1;
+    const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Number(process.env.PRODUCT_PER_PAGE) || 8;
-
     const skip = (page - 1) * limit;
 
     const basequery: BaseQuery = {};
+    // Escaped: the search text is matched literally, not run as a regular expression
+    if (typeof search === "string" && search.trim())
+      basequery.name = { $regex: escapeRegex(search.trim().slice(0, 100)), $options: "i" };
+    if (typeof category === "string" && category) basequery.category = category;
+    if (price && Number(price) > 0) basequery.price = { $lte: Number(price) };
 
-    if (search) {
-      basequery.name = {
-        $regex: search,
-        $options: "i",
-      };
-    }
+    const order: Record<string, 1 | -1> =
+      sort === "asc" ? { price: 1 }
+        : sort === "dsc" || sort === "desc" ? { price: -1 }
+          : sort === "rating" ? { ratings: -1, numOfReviews: -1 }
+            : { createdAt: -1 };
 
-    if (category) basequery.category = category;
-
-    if (price) {
-      basequery.price = {
-        $lte: Number(price),
-      };
-    }
-
-    const productPromise = await Product.find(basequery)
-      .sort(sort && { price: sort === "asc" ? 1 : -1 })
-      .limit(limit)
-      .skip(skip);
-
-    const [products, onlyFilteredProducts] = await Promise.all([
-      productPromise,
-      Product.find(basequery),
+    const [products, total] = await Promise.all([
+      Product.find(basequery).sort(order).skip(skip).limit(limit),
+      Product.countDocuments(basequery),
     ]);
 
-    const totalPages = Math.ceil(onlyFilteredProducts.length / limit);
-
-    if (!products) return next(new ErrorHandler("Product not found", 404));
-
-    return res.status(200).json({ success: true, products, totalPages });
+    return res.status(200).json({ success: true, products, totalPages: Math.ceil(total / limit) });
   }
 );
-
-// const generateRandomProducts = async (count: number = 10) => {
-//   const products = [];
-
-//   for (let i = 0; i < count; i++) {
-//     const product = {
-//       name: faker.commerce.productName(),
-//       photo: "uploads\\c071a20b-6682-4e89-9da4-0a927afd59bc.png",
-//       price: faker.commerce.price({ min: 1500, max: 80000, dec: 0 }),
-//       stock: faker.commerce.price({ min: 0, max: 100, dec: 0 }),
-//       category: faker.commerce.department(),
-//       createdAt: new Date(faker.date.past()),
-//       updatedAt: new Date(faker.date.recent()),
-//       __v: 0,
-//     };
-
-//     products.push(product);
-//   }
-
-//   await Product.create(products);
-
-//   console.log({ success: true });
-// };
-
-// generateRandomProducts(10)
-
-// const deleteRandomProduct = async (count: number = 15 ) => {
-//   const products = await Product.find({}).skip(2);
-
-//   for (let index = 0; index < products.length; index++) {
-//     const product = products[index];
-//     await product.deleteOne();
-//   }
-//   console.log({ Success: true });
-// };
-
-// deleteRandomProduct(20)

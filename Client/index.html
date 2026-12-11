@@ -2,9 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ShoppingKart | MERN Project</title>
+    <meta
+      name="description"
+      content="ShoppingKart: shop laptops, phones, cameras, fashion and more. Free shipping on orders over ₹1,000."
+    />
+    <meta name="theme-color" content="#0d9488" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>ShoppingKart</title>
+    <script>
+      // Apply the saved theme before first paint so dark mode doesn't flash.
+      try {
+        const t = localStorage.getItem("theme");
+        if (t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches))
+          document.documentElement.classList.add("dark");
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -1,4 +1,4 @@
-import { Product, User, cartItem, order, shippingInfo } from "./types";
+import { Product, Review, User, order, shippingInfo } from "./types";
 
 export type MessageResponse = {
   success: boolean;
@@ -19,7 +19,7 @@ export type adminProductResponse = {
 };
 export type CategoriesResponse = {
   success: boolean;
-  categories: Product[];
+  categories: string[];
 };
 export type SearchProductResponse = {
   success: boolean;
@@ -46,28 +46,64 @@ export type ProductResponse = {
   success: boolean;
   product: Product;
 };
+export type CategorySummaryResponse = {
+  success: boolean;
+  categories: { category: string; count: number; photo: string }[];
+};
+/** A recent review with the product it is about (null if the product was deleted). */
+export type RecentReview = Omit<Review, "product"> & {
+  product: { _id: string; name: string; photo: string } | null;
+};
+export type RecentReviewsResponse = {
+  success: boolean;
+  reviews: RecentReview[];
+};
+export type ReviewsResponse = {
+  success: boolean;
+  reviews: Review[];
+  breakdown: { stars: number; count: number }[];
+};
 export type newProductRequest = {
-  id: string;
   formData: FormData;
 };
 export type updateProductRequest = {
-  userId: string;
   productId: string;
   formData: FormData;
 };
 export type deleteProductRequest = {
-  userId: string;
-  orderId: string;
+  productId: string;
 };
 
-export type newOrderRequest = {
+// Sign-up details; the server takes uid, email and role from the token
+export type signUpRequest = {
+  name: string;
+  photo?: string;
+  gender: string;
+  dob: string;
+};
+
+/** What the client sends to price or place an order: never prices or totals. */
+export type CheckoutCart = {
+  items: { productId: string; quantity: number }[];
+  coupon?: string;
+};
+
+export type newOrderRequest = CheckoutCart & {
   shippingInfo: shippingInfo;
-  orderItem: cartItem[];
+  paymentMethod: "cod" | "card";
+  paymentIntentId?: string;
+};
+
+/** The server's price for a cart (POST /order/quote). */
+export type QuoteResponse = {
+  success: boolean;
+  orderItems: { productId: string; name: string; photo: string; price: number; quantity: number }[];
   subTotal: number;
-  total: number;
   tax: number;
   shippingCharge: number;
   discount: number;
+  total: number;
+  coupon?: string;
 };
 
 export type AllOrdersResponse = {
@@ -79,6 +115,5 @@ export type orderDetailsResponse = {
   order: order;
 };
 export type orderUpdateRequest = {
-  userId: string;
   orderId: string;
 };

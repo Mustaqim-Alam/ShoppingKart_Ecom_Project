@@ -1,3 +1,5 @@
+/* eslint-disable */
+// react-table v7 plugin typings, as documented by react-table (uses `any` by design).
 import {
     UseColumnOrderInstanceProps,
     UseColumnOrderState,

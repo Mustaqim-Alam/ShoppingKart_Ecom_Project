@@ -1,9 +1,13 @@
 import {
+  CategorySummaryResponse,
+  RecentReviewsResponse,
   deleteProductRequest,
   ProductResponse,
+  ReviewsResponse,
   updateProductRequest,
 } from "./../../types/apiTypes";
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { createApi } from "@reduxjs/toolkit/query/react";
+import { authBaseQuery } from "./baseQuery";
 import {
   adminProductResponse,
   CategoriesResponse,
@@ -16,10 +20,8 @@ import {
 
 export const productAPI = createApi({
   reducerPath: "productAPI",
-  baseQuery: fetchBaseQuery({
-    baseUrl: `${import.meta.env.VITE_SERVER}/api/v1/product/`,
-  }),
-  tagTypes: ["product"],
+  baseQuery: authBaseQuery("product/"),
+  tagTypes: ["product", "reviews"],
   endpoints: (builder) => ({
     latestProducts: builder.query<AllproductResponse, string>({
       query: () => "latest",
@@ -27,7 +29,7 @@ export const productAPI = createApi({
     }),
 
     allProducts: builder.query<adminProductResponse, string>({
-      query: (id) => `admin-products?id=${id}`,
+      query: () => "admin-products",
       providesTags: ["product"],
     }),
 
@@ -36,12 +38,22 @@ export const productAPI = createApi({
       providesTags: ["product"],
     }),
 
+    categorySummary: builder.query<CategorySummaryResponse, void>({
+      query: () => "categories/summary",
+      providesTags: ["product"],
+    }),
+
+    recentReviews: builder.query<RecentReviewsResponse, void>({
+      query: () => "reviews/recent",
+      providesTags: ["product", "reviews"],
+    }),
+
     searchProducts: builder.query<SearchProductResponse, SearchProductRequest>({
       query: ({ price, search, sort, category, page }) => {
-        let base = `all-products?search=${search}&page=${page}`;
+        let base = `all-products?search=${encodeURIComponent(search)}&page=${page}`;
         if (price) base += `&price=${price}`;
         if (sort) base += `&sort=${sort}`;
-        if (category) base += `&category${category}`;
+        if (category) base += `&category=${encodeURIComponent(category)}`;
         return base;
       },
       providesTags: ["product"],
@@ -52,9 +64,25 @@ export const productAPI = createApi({
       providesTags: ["product"],
     }),
 
+    productReviews: builder.query<ReviewsResponse, string>({
+      query: (id) => `${id}/reviews`,
+      providesTags: (_r, _e, id) => [{ type: "reviews", id }],
+    }),
+
+    // Create or update your own review; the product's average changes too
+    upsertReview: builder.mutation<MessageResponse, { productId: string; rating: number; comment: string }>({
+      query: ({ productId, ...body }) => ({ url: `${productId}/review`, method: "POST", body }),
+      invalidatesTags: (_r, _e, { productId }) => [{ type: "reviews", id: productId }, "product"],
+    }),
+
+    deleteReview: builder.mutation<MessageResponse, { reviewId: string; productId: string }>({
+      query: ({ reviewId }) => ({ url: `review/${reviewId}`, method: "DELETE" }),
+      invalidatesTags: (_r, _e, { productId }) => [{ type: "reviews", id: productId }, "product"],
+    }),
+
     newProduct: builder.mutation<MessageResponse, newProductRequest>({
-      query: ({ id, formData }) => ({
-        url: `new?id=${id}`,
+      query: ({ formData }) => ({
+        url: "new",
         method: "POST",
         body: formData,
       }),
@@ -62,8 +90,8 @@ export const productAPI = createApi({
     }),
 
     updateProduct: builder.mutation<MessageResponse, updateProductRequest>({
-      query: ({ userId, productId, formData }) => ({
-        url: `${productId}?id=${userId}`,
+      query: ({ productId, formData }) => ({
+        url: productId,
         method: "PUT",
         body: formData,
       }),
@@ -71,8 +99,8 @@ export const productAPI = createApi({
     }),
 
     deleteProduct: builder.mutation<MessageResponse, deleteProductRequest>({
-      query: ({ userId, productId }) => ({
-        url: `${productId}?id=${userId}`,
+      query: ({ productId }) => ({
+        url: productId,
         method: "DELETE",
       }),
       invalidatesTags: ["product"],
@@ -84,9 +112,14 @@ export const {
   useLatestProductsQuery,
   useAllProductsQuery,
   useCategoriesQuery,
+  useCategorySummaryQuery,
+  useRecentReviewsQuery,
   useSearchProductsQuery,
   useNewProductMutation,
   useProductDetailsQuery,
   useUpdateProductMutation,
   useDeleteProductMutation,
+  useProductReviewsQuery,
+  useUpsertReviewMutation,
+  useDeleteReviewMutation,
 } = productAPI;

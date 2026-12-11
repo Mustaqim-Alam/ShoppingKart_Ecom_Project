@@ -1,54 +1,57 @@
-import { Barchart } from "../../../components/AdminComponents/Charts";
-import Sidebar from "../../../components/AdminComponents/Sidebar";
+import { BarChart } from "../../../components/admin/Charts";
+import { ChartCard, ErrorCard, PageHeader } from "../../../components/admin/ui";
+import { Skeleton } from "../../../components/ui/Feedback";
+import { usePageTitle } from "../../../hooks";
+import { lastMonths } from "../../../lib/chartTheme";
+import { useBarQuery } from "../../../redux/api/dashboardAPI";
 
-const months = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "Jun",
-  "Jul",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
+const BarCharts = () => {
+  usePageTitle("Growth");
+  const { data, isLoading, isError } = useBarQuery();
+  const charts = data?.charts;
+  const six = lastMonths(6);
+  const twelve = lastMonths(12);
 
-const BarChart = () => {
   return (
-    <div className="admin-container">
-      <Sidebar />
-      <main className="chart-container">
-        <h1>Bar Charts</h1>
-        <section>
-          <Barchart
-            data_1={[100, 650, 456, 390, 700, 400, 901]}
-            data_2={[233, 900, 555, 400, 337, 321, 700]}
-            bgColor_1="rgb(158, 240, 26)"
-            bgColor_2="rgb(116, 198, 157)"
-            title_1="Product"
-            title_2="Users"
-          />
-          <h2>Top Selling Products & Top Customer</h2>
-        </section>
-        <section>
-          <Barchart
-            horizontal={true}
-            data_1={[100, 650, 456, 390, 700, 400, 901, 545, 36, 736, 234, 900]}
-            data_2={[]}
-            bgColor_1="rgb(38, 70, 83)"
-            bgColor_2="rgb()"
-            title_1="Product"
-            title_2=""
-            labels={months}
-          />
-          <h2>Orders Througout the year</h2>
-        </section>
-      </main>
-    </div>
+    <>
+      <PageHeader title="Growth" description="New products, customers and orders per month." />
+      {isError ? (
+        <ErrorCard />
+      ) : isLoading || !charts ? (
+        <div className="space-y-6">
+          <Skeleton className="h-96 rounded-2xl" />
+          <Skeleton className="h-96 rounded-2xl" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <ChartCard
+            title="New products and customers"
+            description="Last 6 months"
+            legend={["Products", "Customers"]}
+            table={{
+              headers: ["Month", "Products", "Customers"],
+              rows: six.map((m, i) => [m, charts.products[i], charts.users[i]]),
+            }}
+          >
+            <BarChart
+              labels={six}
+              series={[
+                { label: "Products", data: charts.products },
+                { label: "Customers", data: charts.users },
+              ]}
+            />
+          </ChartCard>
+          <ChartCard
+            title="Orders"
+            description="Orders placed per month, last 12 months"
+            table={{ headers: ["Month", "Orders"], rows: twelve.map((m, i) => [m, charts.orderCounts[i]]) }}
+          >
+            <BarChart labels={twelve} series={[{ label: "Orders", data: charts.orderCounts }]} />
+          </ChartCard>
+        </div>
+      )}
+    </>
   );
 };
 
-export default BarChart;
+export default BarCharts;

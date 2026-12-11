@@ -7,7 +7,7 @@ import {
 } from "../Controllers/stats.js";
 import { adminOnly } from "../Middlewares/auth.js";
 
-const app = express();
+const app = express.Router();
 
 //route --  /api/v1/dashboard/stats
 app.get("/stats", adminOnly, adminDashboardStats);
